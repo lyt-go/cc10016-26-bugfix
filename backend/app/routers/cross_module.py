@@ -13,6 +13,7 @@ from app.cross_module import (
     trigger_threat_from_patrol,
     update_species_population_from_census,
 )
+from app import route_receipt
 
 router = APIRouter(prefix="/api/cross", tags=["跨模块数据流"])
 
@@ -21,6 +22,51 @@ router = APIRouter(prefix="/api/cross", tags=["跨模块数据流"])
 def get_migration_from_locations(track_individual: str):
     """将位置记录聚合为迁徙路线。"""
     result = build_migration_from_locations(track_individual)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.post("/migration/route-receipts")
+def issue_route_receipt(track_individual: str):
+    """核定/接办迟到点并签发时序路线回执（点序未变时幂等返回原版本）。"""
+    result = route_receipt.issue_route_receipt(track_individual)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.get("/migration/route-receipts")
+def list_route_receipts(track_individual: str):
+    """回查某追踪个体的全部时序路线回执版本。"""
+    return {
+        "track_individual": track_individual,
+        "receipts": route_receipt.list_route_receipts(track_individual),
+    }
+
+
+@router.get("/migration/route-receipts/{version}")
+def get_route_receipt(track_individual: str, version: int):
+    """来源详情：按版本取回某份回执及其冻结点序。"""
+    result = route_receipt.get_route_receipt(track_individual, version)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.get("/migration/route-receipts/{version}/distance")
+def recompute_route_receipt_distance(track_individual: str, version: int):
+    """按已核定回执的点序重算该路线版本里程。"""
+    result = route_receipt.recompute_receipt_distance(track_individual, version)
+    if "error" in result:
+        raise HTTPException(status_code=404, detail=result["error"])
+    return result
+
+
+@router.get("/migration/tracks/{track_id}/verifications")
+def get_track_verification_ledger(track_id: int):
+    """取回迁徙路线验证台账，含每次签认采用的回执点序快照。"""
+    result = route_receipt.get_verification_ledger(track_id)
     if "error" in result:
         raise HTTPException(status_code=404, detail=result["error"])
     return result

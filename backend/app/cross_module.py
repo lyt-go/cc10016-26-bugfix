@@ -12,67 +12,38 @@
 """
 from __future__ import annotations
 
-import math
-from datetime import datetime, date
+from datetime import date
 from typing import Any
-
-from app.services import service_for
 
 
 def build_migration_from_locations(track_individual: str) -> dict[str, Any]:
-    """从 location_record 表为该追踪个体聚合位置数据，生成迁徙路线信息。"""
-    loc_svc = service_for("location_record")
-    if not loc_svc:
-        return {"error": "位置记录服务未就绪"}
-    from app.store import store
-    all_locs = [
-        row for row in store.rows("location_record")
-        if row.get("设备编号", "").startswith(track_individual[:4]) or track_individual in str(row.get("设备编号", ""))
-    ]
-    if not all_locs:
-        return {"error": f"未找到追踪个体 {track_individual} 的位置数据", "location_count": 0}
+    """从 location_record 表为该追踪个体聚合位置数据，生成迁徙路线信息。
 
-    lats = []
-    lngs = []
-    for row in all_locs:
-        coord = str(row.get("经纬度", "")).replace("°", ",").replace(" ", "")
-        parts = coord.split(",")
-        try:
-            if len(parts) >= 2:
-                lats.append(float(parts[0].strip()))
-                lngs.append(float(parts[1].strip()))
-        except (ValueError, IndexError):
-            continue
+    起终点、途经点、里程和来源清单全部来自同一份按记录时间重排的点序
+    （见 app.route_receipt.assemble_point_sequence），不再出现里程按入库
+    顺序、来源按时间排序的两套点序混用问题。
+    """
+    from app.route_receipt import assemble_point_sequence
 
-    if len(lats) < 2:
-        return {"error": f"位置数据不足以计算迁徙路线，至少需要2个有效坐标点", "location_count": len(lats)}
-
-    start_lat, start_lng = lats[0], lngs[0]
-    end_lat, end_lng = lats[-1], lngs[-1]
-    mid_lat, mid_lng = lats[len(lats) // 2], lngs[len(lats) // 2]
-
-    total_distance = sum(
-        _haversine_distance(lats[i], lngs[i], lats[i + 1], lngs[i + 1])
-        for i in range(len(lats) - 1)
-    )
-
-    start_region = f"({start_lat:.2f},{start_lng:.2f})"
-    mid_region = f"({mid_lat:.2f},{mid_lng:.2f})"
-    end_region = f"({end_lat:.2f},{end_lng:.2f})"
-
-    records_sorted = sorted(all_locs, key=lambda r: str(r.get("记录时间", "")))
-    time_start = records_sorted[0].get("记录时间", "") if records_sorted else ""
-    time_end = records_sorted[-1].get("记录时间", "") if records_sorted else ""
+    sequence = assemble_point_sequence(track_individual)
+    if "error" in sequence:
+        return sequence
 
     return {
         "track_individual": track_individual,
-        "start_region": start_region,
-        "via_region": mid_region,
-        "end_region": end_region,
-        "distance_km": round(total_distance, 2),
-        "location_count": len(all_locs),
-        "record_period": f"{time_start} 至 {time_end}",
-        "source_records": [r["id"] for r in records_sorted],
+        "start_region": sequence["start_region"],
+        "via_region": sequence["via_region"],
+        "end_region": sequence["end_region"],
+        "distance_km": sequence["distance_km"],
+        "location_count": sequence["location_count"],
+        "point_count": sequence["point_count"],
+        "record_period": sequence["record_period"],
+        # 来源清单与里程、起终点共用同一条重排点序
+        "source_records": list(sequence["ordered_point_ids"]),
+        "ordered_point_ids": list(sequence["ordered_point_ids"]),
+        "duplicate_submissions": sequence["duplicate_submissions"],
+        "duplicate_count": sequence["duplicate_count"],
+        "points": sequence["points"],
     }
 
 
@@ -354,13 +325,9 @@ def build_annual_summary(year: int) -> dict[str, Any]:
 
 
 def _haversine_distance(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    """计算两点间球面距离（km），Haversine 公式。"""
-    R = 6371.0
-    dlat = math.radians(lat2 - lat1)
-    dlng = math.radians(lng2 - lng1)
-    a = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlng / 2) ** 2
-    )
-    c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-    return R * c
+    """计算两点间球面距离（km），Haversine 公式。
+
+    距离口径统一收敛到 app.route_receipt，避免两处实现漂移。
+    """
+    from app.route_receipt import haversine_distance
+    return haversine_distance(lat1, lng1, lat2, lng2)

@@ -67,6 +67,44 @@ export async function buildMigrationFromLocations(trackIndividual: string): Prom
   return await response.json()
 }
 
+// 时序路线回执：位置记录模块向迁徙路线模块交接的点序核定凭证
+export async function issueRouteReceipt(trackIndividual: string): Promise<any> {
+  const response = await request(
+    `/api/cross/migration/route-receipts?track_individual=${encodeURIComponent(trackIndividual)}`,
+    { method: 'POST' },
+  )
+  if (!response.ok) throw new Error('时序路线回执签发失败')
+  return await response.json()
+}
+
+export async function listRouteReceipts(trackIndividual: string): Promise<any> {
+  const response = await request(`/api/cross/migration/route-receipts?track_individual=${encodeURIComponent(trackIndividual)}`)
+  if (!response.ok) throw new Error('时序路线回执回查失败')
+  return await response.json()
+}
+
+export async function getRouteReceipt(trackIndividual: string, version: number): Promise<any> {
+  const response = await request(
+    `/api/cross/migration/route-receipts/${version}?track_individual=${encodeURIComponent(trackIndividual)}`,
+  )
+  if (!response.ok) throw new Error('回执来源详情取回失败')
+  return await response.json()
+}
+
+export async function recomputeRouteReceiptDistance(trackIndividual: string, version: number): Promise<any> {
+  const response = await request(
+    `/api/cross/migration/route-receipts/${version}/distance?track_individual=${encodeURIComponent(trackIndividual)}`,
+  )
+  if (!response.ok) throw new Error('里程重算失败')
+  return await response.json()
+}
+
+export async function getTrackVerificationLedger(trackId: number): Promise<any> {
+  const response = await request(`/api/cross/migration/tracks/${trackId}/verifications`)
+  if (!response.ok) throw new Error('路线验证台账读取失败')
+  return await response.json()
+}
+
 export async function analyzeBehavior(speciesName: string): Promise<any> {
   const response = await request(`/api/cross/analysis/from-behavior?species_name=${encodeURIComponent(speciesName)}`)
   if (!response.ok) throw new Error('行为分析失败')
